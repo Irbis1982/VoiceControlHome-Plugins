@@ -1,0 +1,9 @@
+{
+    "type_interval": 0.02,
+    "macros": {
+        "пример_привет": [
+            {"wait": 0.3},
+            {"type": "Привет из VoiceControl Home!"}
+        ]
+    }
+}

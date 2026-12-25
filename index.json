@@ -1,0 +1,56 @@
+{
+  "updated": "2026-12-25",
+  "name": "VoiceControl Home Plugins",
+  "plugins": [
+    {
+      "id": "pc_control",
+      "name": "Управление компьютером",
+      "version": "1.0",
+      "description": "Громкость, блокировка, скриншот, запуск программ/URL, буфер обмена, информация о системе, питание с подтверждением",
+      "folder": "pc_control",
+      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/pc_control-0.3beta.zip",
+      "sha256": "61e020c78d6915a67398a18af8d61d064f17e81f902b36f04b6ddf45bc5bd0b4",
+      "size": 4044
+    },
+    {
+      "id": "macros",
+      "name": "Макросы и горячие клавиши",
+      "version": "1.0",
+      "description": "Горячие клавиши, ввод текста, клики мыши и именованные макросы из config.json",
+      "folder": "macros",
+      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/macros-0.3beta.zip",
+      "sha256": "5aba4c322b81fb3da8e62d6dd6b798c9ec8517606bb3c165945db6094802fd13",
+      "size": 3294
+    },
+    {
+      "id": "media_control",
+      "name": "Медиа и браузер",
+      "version": "1.0",
+      "description": "Управление воспроизведением, вкладками браузера и поиск видео на YouTube",
+      "folder": "media_control",
+      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/media_control-0.3beta.zip",
+      "sha256": "82ea56b03a373de5b014051250b45ffc30a1efc0435356344336b8016b5d41a6",
+      "size": 2655
+    },
+    {
+      "id": "app_catalog",
+      "name": "Каталог программ",
+      "version": "1.0",
+      "description": "Сканирует установленные программы, запоминает, где они лежат, и запускает по имени",
+      "folder": "app_catalog",
+      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/app_catalog-0.3beta.zip",
+      "sha256": "ae54baa1a0ad6a3a9bb872ac586c64db3bc81d474ed4064859eb934e93bc33c2",
+      "size": 5591
+    },
+    {
+      "id": "reminders",
+      "name": "Напоминания и заметки",
+      "version": "1.0",
+      "description": "Текущее время, таймеры, напоминания по времени и заметки с поиском",
+      "folder": "reminders",
+      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/reminders-0.3beta.zip",
+      "sha256": "e6e3ecedf048a7fafe82c71987984719021e3cbaa97578ac570aff5a6059e493",
+      "size": 4831
+    }
+  ]
+}
