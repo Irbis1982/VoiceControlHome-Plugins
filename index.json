@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-25",
+  "updated": "2026-12-26",
   "name": "VoiceControl Home Plugins",
   "plugins": [
     {
@@ -51,6 +51,26 @@
       "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/reminders-0.3beta.zip",
       "sha256": "e6e3ecedf048a7fafe82c71987984719021e3cbaa97578ac570aff5a6059e493",
       "size": 4831
+    },
+    {
+      "id": "window_manager",
+      "name": "Оконный менеджер",
+      "version": "1.0",
+      "description": "Список открытых окон, фокус по названию, сворачивание/закрытие, перемещение и приклеивание к краям экрана",
+      "folder": "window_manager",
+      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/window_manager-0.3beta.zip",
+      "sha256": "653c1386c282169dc0c0d7a72c085db6205aae37446f69d7af8774e25fccf628",
+      "size": 3228
+    },
+    {
+      "id": "morning_brief",
+      "name": "Утренний брифинг",
+      "version": "1.0",
+      "description": "Сводка одной фразой: время и дата, погода, курсы валют, активные напоминания и заметки",
+      "folder": "morning_brief",
+      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/morning_brief-0.3beta.zip",
+      "sha256": "586b51a92e37cfe9c400634f872fd0fbff40e580883801b17181958678e66cd9",
+      "size": 2876
     }
   ]
 }
