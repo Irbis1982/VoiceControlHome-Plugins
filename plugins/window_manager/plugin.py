@@ -3,6 +3,9 @@
 перемещение и приклеивание окон к краям экрана (Windows, ctypes user32)."""
 
 import ctypes
+import shutil
+import subprocess
+import sys
 from ctypes import wintypes
 
 from plugins.base_plugin import BasePlugin
@@ -89,7 +92,70 @@ class WindowManagerPlugin(BasePlugin):
 
     # ---------- перечисление окон ----------
 
+    @staticmethod
+    def _run_text(argv, timeout=10):
+        try:
+            out = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+            return out.stdout or ""
+        except Exception:
+            return ""
+
+    @staticmethod
+    def _as_escape(text):
+        return str(text).replace("\\", "\\\\").replace('"', '\\"')
+
+    def _enumerate_linux(self):
+        if shutil.which("wmctrl"):
+            windows = []
+            for line in self._run_text(["wmctrl", "-l", "-p"]).splitlines():
+                parts = line.split(None, 3)
+                if len(parts) < 4:
+                    continue
+                win_id, _desktop, pid, title = parts
+                windows.append({"id": win_id, "hwnd": 0, "title": title.strip(),
+                                "pid": int(pid) if pid.isdigit() else 0, "process": ""})
+            return windows
+        if shutil.which("xdotool"):
+            windows = []
+            for win_id in self._run_text(["xdotool", "search", "--onlyvisible", "--name", "."]).split():
+                title = self._run_text(["xdotool", "getwindowname", win_id]).strip()
+                if not title:
+                    continue
+                pid_text = self._run_text(["xdotool", "getwindowpid", win_id]).strip()
+                windows.append({"id": win_id, "hwnd": 0, "title": title,
+                                "pid": int(pid_text) if pid_text.isdigit() else 0, "process": ""})
+            return windows
+        return []
+
+    def _enumerate_macos(self):
+        script = (
+            'tell application "System Events"\n'
+            ' set outText to ""\n'
+            ' repeat with p in (every process whose background only is false)\n'
+            '  try\n'
+            '   repeat with w in windows of p\n'
+            '    set outText to outText & (name of p) & "|" & (name of w) & linefeed\n'
+            '   end repeat\n'
+            '  end try\n'
+            ' end repeat\n'
+            ' return outText\n'
+            'end tell'
+        )
+        windows = []
+        for line in self._run_text(["osascript", "-e", script], timeout=15).splitlines():
+            if "|" not in line:
+                continue
+            proc, title = line.split("|", 1)
+            if title.strip():
+                windows.append({"id": f"{proc}|{title}", "hwnd": 0,
+                                "title": title.strip(), "pid": 0, "process": proc.strip()})
+        return windows
+
     def _enumerate_windows(self):
+        if sys.platform.startswith("linux"):
+            return self._enumerate_linux()
+        if sys.platform == "darwin":
+            return self._enumerate_macos()
         user32 = ctypes.windll.user32
         results = []
 
@@ -106,7 +172,8 @@ class WindowManagerPlugin(BasePlugin):
                 return True
             pid = wintypes.DWORD()
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            results.append({"hwnd": int(hwnd), "title": title, "pid": int(pid.value)})
+            results.append({"id": str(int(hwnd)), "hwnd": int(hwnd), "title": title,
+                            "pid": int(pid.value), "process": ""})
             return True
 
         enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -150,10 +217,105 @@ class WindowManagerPlugin(BasePlugin):
     def _show(self, hwnd, cmd):
         ctypes.windll.user32.ShowWindow(wintypes.HWND(hwnd), cmd)
 
+    # ---------- платформенные действия (Linux/macOS) ----------
+
+    def _platform_action(self, win, action):
+        wid = str(win.get("id", ""))
+        if sys.platform.startswith("linux"):
+            if shutil.which("xdotool"):
+                cmds = {
+                    "focus": ["xdotool", "windowactivate", wid],
+                    "close": ["xdotool", "windowclose", wid],
+                    "minimize": ["xdotool", "windowminimize", wid],
+                    "maximize": ["xdotool", "windowactivate", wid],
+                }
+                if action == "maximize":
+                    self._run_text(["xdotool", "windowactivate", wid])
+                    self._run_text(["xdotool", "key", "super+Up"])
+                    return {"success": True, "action": action, "window": win["title"]}
+                self._run_text(cmds[action])
+                return {"success": True, "action": action, "window": win["title"]}
+            if shutil.which("wmctrl"):
+                if action == "focus":
+                    self._run_text(["wmctrl", "-i", "-a", wid])
+                elif action == "close":
+                    self._run_text(["wmctrl", "-i", "-c", wid])
+                elif action == "minimize":
+                    self._run_text(["wmctrl", "-i", "-r", wid, "-b", "add,hidden"])
+                elif action == "maximize":
+                    self._run_text(["wmctrl", "-i", "-r", wid, "-b",
+                                    "add,maximized_vert,maximized_horz"])
+                return {"success": True, "action": action, "window": win["title"]}
+            return {"error": "Для Linux нужен wmctrl или xdotool"}
+        if sys.platform == "darwin":
+            proc = self._as_escape(win.get("process", ""))
+            title = self._as_escape(win["title"])
+            scripts = {
+                "focus": f'tell application "{proc}" to activate',
+                "close": (f'tell application "System Events" to tell process "{proc}" '
+                          f'to close window "{title}"'),
+                "minimize": (f'tell application "System Events" to tell process "{proc}" '
+                             f'to set miniaturized of window "{title}" to true'),
+                "maximize": (f'tell application "System Events" to tell process "{proc}" '
+                             f'to set zoomed of window "{title}" to true'),
+            }
+            self._run_text(["osascript", "-e", scripts[action]], timeout=15)
+            return {"success": True, "action": action, "window": win["title"]}
+        return {"error": "Платформа не поддерживается оконным менеджером"}
+
+    def _platform_move(self, win, x, y, width, height):
+        if sys.platform.startswith("linux"):
+            wid = str(win.get("id", ""))
+            if shutil.which("xdotool"):
+                self._run_text(["xdotool", "windowmove", wid, str(x), str(y)])
+                if width and height:
+                    self._run_text(["xdotool", "windowsize", wid, str(width), str(height)])
+                return {"success": True, "window": win["title"],
+                        "rect": {"x": x, "y": y, "width": width, "height": height}}
+            if shutil.which("wmctrl"):
+                w = width if width else -1
+                h = height if height else -1
+                self._run_text(["wmctrl", "-i", "-r", wid, "-e", f"0,{x},{y},{w},{h}"])
+                return {"success": True, "window": win["title"],
+                        "rect": {"x": x, "y": y, "width": width, "height": height}}
+            return {"error": "Для Linux нужен wmctrl или xdotool"}
+        if sys.platform == "darwin":
+            proc = self._as_escape(win.get("process", ""))
+            title = self._as_escape(win["title"])
+            script = (f'tell application "System Events" to tell process "{proc}" '
+                      f'to set position of window "{title}" to {{{x}, {y}}}')
+            self._run_text(["osascript", "-e", script], timeout=15)
+            if width and height:
+                script = (f'tell application "System Events" to tell process "{proc}" '
+                          f'to set size of window "{title}" to {{{width}, {height}}}')
+                self._run_text(["osascript", "-e", script], timeout=15)
+            return {"success": True, "window": win["title"],
+                    "rect": {"x": x, "y": y, "width": width, "height": height}}
+        return {"error": "Платформа не поддерживается оконным менеджером"}
+
+    def _work_area_nonwindows(self):
+        if sys.platform.startswith("linux") and shutil.which("xdotool"):
+            parts = self._run_text(["xdotool", "getdisplaygeometry"]).split()
+            if len(parts) == 2:
+                return 0, 0, int(parts[0]), int(parts[1])
+        if sys.platform == "darwin":
+            out = self._run_text(
+                ["osascript", "-e", 'tell application "Finder" to get bounds of window of desktop'],
+                timeout=15)
+            nums = [int(n) for n in out.replace(",", " ").split() if n.lstrip("-").isdigit()]
+            if len(nums) >= 4:
+                return nums[0], nums[1], nums[2] - nums[0], nums[3] - nums[1]
+        return 0, 0, 1920, 1080
+
     def _focus(self, query):
         win, error = self._find_window(query)
         if error:
             return error
+        if not sys.platform.startswith("win"):
+            result = self._platform_action(win, "focus")
+            if result.get("success"):
+                return {"success": True, "focused": win["title"]}
+            return result
         user32 = ctypes.windll.user32
         if user32.IsIconic(wintypes.HWND(win["hwnd"])):
             self._show(win["hwnd"], SW_RESTORE)
@@ -164,6 +326,8 @@ class WindowManagerPlugin(BasePlugin):
         win, error = self._find_window(query)
         if error:
             return error
+        if not sys.platform.startswith("win"):
+            return self._platform_action(win, action)
         hwnd = wintypes.HWND(win["hwnd"])
         if action == "minimize":
             self._show(win["hwnd"], SW_SHOWMINIMIZED)
@@ -183,6 +347,8 @@ class WindowManagerPlugin(BasePlugin):
             height = int(args["height"]) if args.get("height") is not None else None
         except (TypeError, ValueError):
             return {"error": "x, y (и width/height, если заданы) должны быть числами"}
+        if not sys.platform.startswith("win"):
+            return self._platform_move(win, x, y, width, height)
         hwnd = wintypes.HWND(win["hwnd"])
         if width is None or height is None:
             rect = _RECT()
@@ -203,6 +369,18 @@ class WindowManagerPlugin(BasePlugin):
         win, error = self._find_window(args.get("query"))
         if error:
             return error
+        if not sys.platform.startswith("win"):
+            if side == "full":
+                self._platform_action(win, "maximize")
+                return {"success": True, "window": win["title"], "side": side}
+            left, top, screen_w, screen_h = self._work_area_nonwindows()
+            half = screen_w // 2
+            x = left if side == "left" else left + half
+            width = half if side == "left" else screen_w - half
+            result = self._platform_move(win, x, top, width, screen_h)
+            if result.get("success"):
+                result["side"] = side
+            return result
         hwnd = wintypes.HWND(win["hwnd"])
         if side == "full":
             self._show(win["hwnd"], SW_SHOWMAXIMIZED)
@@ -227,6 +405,8 @@ class WindowManagerPlugin(BasePlugin):
                          "height": work.bottom - work.top}}
 
     def _list_windows(self, args=None):
+        if sys.platform.startswith("linux") and not shutil.which("wmctrl") and not shutil.which("xdotool"):
+            return {"error": "Для списка окон на Linux нужен wmctrl или xdotool"}
         try:
             windows = self._enumerate_windows()
         except Exception as e:

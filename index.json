@@ -1,56 +1,56 @@
 {
-  "updated": "2026-12-26",
+  "updated": "2026-12-28",
   "name": "VoiceControl Home Plugins",
   "plugins": [
     {
       "id": "pc_control",
       "name": "Управление компьютером",
-      "version": "1.0",
+      "version": "1.1",
       "description": "Громкость, блокировка, скриншот, запуск программ/URL, буфер обмена, информация о системе, питание с подтверждением",
       "folder": "pc_control",
-      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/pc_control-0.3beta.zip",
-      "sha256": "61e020c78d6915a67398a18af8d61d064f17e81f902b36f04b6ddf45bc5bd0b4",
-      "size": 4044
+      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3.1/pc_control-v0.3.1.zip",
+      "sha256": "0d190d3c44ae5ac62a755ffff55da13e2676a3b63a53e0a7c06fc0acc6e16e21",
+      "size": 5062
     },
     {
       "id": "macros",
       "name": "Макросы и горячие клавиши",
-      "version": "1.0",
+      "version": "1.1",
       "description": "Горячие клавиши, ввод текста, клики мыши и именованные макросы из config.json",
       "folder": "macros",
-      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/macros-0.3beta.zip",
-      "sha256": "5aba4c322b81fb3da8e62d6dd6b798c9ec8517606bb3c165945db6094802fd13",
-      "size": 3294
+      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3.1/macros-v0.3.1.zip",
+      "sha256": "977c0d198e1c8485e166c50e570e01c1f708e4141bc49d636e2722893c5aca8f",
+      "size": 3454
     },
     {
       "id": "media_control",
       "name": "Медиа и браузер",
-      "version": "1.0",
+      "version": "1.1",
       "description": "Управление воспроизведением, вкладками браузера и поиск видео на YouTube",
       "folder": "media_control",
-      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/media_control-0.3beta.zip",
-      "sha256": "82ea56b03a373de5b014051250b45ffc30a1efc0435356344336b8016b5d41a6",
-      "size": 2655
+      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3.1/media_control-v0.3.1.zip",
+      "sha256": "e5c2cc4963357adf482243afa359fba05cd7ca3abed9125a90cb6a88f825adb0",
+      "size": 3540
     },
     {
       "id": "app_catalog",
       "name": "Каталог программ",
-      "version": "1.0",
+      "version": "1.1",
       "description": "Сканирует установленные программы, запоминает, где они лежат, и запускает по имени",
       "folder": "app_catalog",
-      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/app_catalog-0.3beta.zip",
-      "sha256": "ae54baa1a0ad6a3a9bb872ac586c64db3bc81d474ed4064859eb934e93bc33c2",
-      "size": 5591
+      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3.1/app_catalog-v0.3.1.zip",
+      "sha256": "e3f5406582ddfe620b18b4dedbfb6947d3c821b88aa9675bfe19f67249e1f7f3",
+      "size": 6557
     },
     {
       "id": "reminders",
       "name": "Напоминания и заметки",
-      "version": "1.0",
+      "version": "1.1",
       "description": "Текущее время, таймеры, напоминания по времени и заметки с поиском",
       "folder": "reminders",
-      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/reminders-0.3beta.zip",
-      "sha256": "e6e3ecedf048a7fafe82c71987984719021e3cbaa97578ac570aff5a6059e493",
-      "size": 4831
+      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3.1/reminders-v0.3.1.zip",
+      "sha256": "a241eb0495d92851dd8c5e684252cd7eacbd5c302fa6b7ea820758b725743eaf",
+      "size": 4986
     },
     {
       "id": "window_manager",
@@ -58,9 +58,9 @@
       "version": "1.0",
       "description": "Список открытых окон, фокус по названию, сворачивание/закрытие, перемещение и приклеивание к краям экрана",
       "folder": "window_manager",
-      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/window_manager-0.3beta.zip",
-      "sha256": "653c1386c282169dc0c0d7a72c085db6205aae37446f69d7af8774e25fccf628",
-      "size": 3228
+      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3.1/window_manager-v0.3.1.zip",
+      "sha256": "77f3922508b45cd4b8b41bcaf4ba5b172a05b5f5886bc851c8d1e3f8b44546ec",
+      "size": 4988
     },
     {
       "id": "morning_brief",
@@ -68,7 +68,7 @@
       "version": "1.0",
       "description": "Сводка одной фразой: время и дата, погода, курсы валют, активные напоминания и заметки",
       "folder": "morning_brief",
-      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3beta/morning_brief-0.3beta.zip",
+      "download_url": "https://github.com/Irbis1982/VoiceControlHome-Plugins/releases/download/v0.3.1/morning_brief-v0.3.1.zip",
       "sha256": "586b51a92e37cfe9c400634f872fd0fbff40e580883801b17181958678e66cd9",
       "size": 2876
     }

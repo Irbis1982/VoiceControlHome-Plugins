@@ -34,8 +34,19 @@ EXCLUDE_STEMS = (
 
 
 def _catalog_path():
-    base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-    return Path(base) / "VoiceControlHome" / "app_catalog.json"
+    try:
+        from app_paths import DATA_DIR
+        return DATA_DIR / "app_catalog.json"
+    except Exception:
+        pass
+    if sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    elif sys.platform.startswith("win"):
+        base = Path(os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming"))
+    else:
+        xdg = os.environ.get("XDG_DATA_HOME")
+        base = Path(xdg).expanduser() if xdg else Path.home() / ".local" / "share"
+    return base / "VoiceControlHome" / "app_catalog.json"
 
 
 def _normalize(text):
@@ -58,6 +69,41 @@ def _parse_exe_from_string(value):
         return match.group(1)
     match = re.match(r"^(\S+\.exe)\b", value, re.IGNORECASE)
     return match.group(1) if match else None
+
+
+def _parse_desktop_file(path):
+    """Linux .desktop -> {name, path} запускаемого бинаря (или None)."""
+    try:
+        import shlex
+        values = {}
+        in_entry = False
+        for raw in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if line.startswith("["):
+                in_entry = line == "[Desktop Entry]"
+                continue
+            if in_entry and "=" in line:
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip()
+        if values.get("Type") not in (None, "Application"):
+            return None
+        name = values.get("Name")
+        exec_line = values.get("Exec") or ""
+        if not name or not exec_line:
+            return None
+        tokens = [t for t in shlex.split(exec_line) if not t.startswith("%")]
+        # Пропускаем `env VAR=...` обёртку
+        while tokens and tokens[0] == "env":
+            tokens = tokens[1:]
+            while tokens and "=" in tokens[0]:
+                tokens = tokens[1:]
+        if not tokens:
+            return None
+        binary = os.path.expandvars(os.path.expanduser(tokens[0]))
+        resolved = shutil.which(binary) if "/" not in binary else binary
+        return {"name": name, "path": resolved or binary}
+    except Exception:
+        return None
 
 
 def _pick_main_exe(display_name, install_location):
@@ -116,7 +162,7 @@ def _tool(name, description, properties, required=None):
 
 class AppCatalogPlugin(BasePlugin):
     name = "Каталог программ"
-    version = "1.0"
+    version = "1.1"
     author = "VoiceControl Home"
     description = "Сканирует установленные программы, запоминает, где они лежат, и запускает по имени"
 
@@ -178,7 +224,7 @@ class AppCatalogPlugin(BasePlugin):
         try:
             import winreg
         except ImportError:
-            return {"error": "winreg недоступен (плагин только для Windows)"}
+            winreg = None  # не-Windows: реестр пропускаем, работают PATH/платформенные источники
 
         apps = {}  # lower(path) -> запись, приоритет: реестр > App Paths > PATH > ручные папки
 
@@ -197,12 +243,13 @@ class AppCatalogPlugin(BasePlugin):
             }
 
         # 1) Реестр Uninstall
-        stats = {"uninstall": 0, "app_paths": 0, "path": 0, "extra_dirs": 0, "manual": 0}
-        hive_map = {"HKLM": winreg.HKEY_LOCAL_MACHINE, "HKCU": winreg.HKEY_CURRENT_USER}
+        stats = {"uninstall": 0, "app_paths": 0, "path": 0, "extra_dirs": 0, "manual": 0, "platform_apps": 0}
+        hive_map = ({"HKLM": winreg.HKEY_LOCAL_MACHINE, "HKCU": winreg.HKEY_CURRENT_USER}
+                    if winreg is not None else {})
         for subpath, hive_name in UNINSTALL_ROOTS:
             try:
                 root = winreg.OpenKey(hive_map[hive_name], subpath)
-            except OSError:
+            except (OSError, KeyError, AttributeError, TypeError):
                 continue
             try:
                 for i in range(winreg.QueryInfoKey(root)[0]):
@@ -240,7 +287,7 @@ class AppCatalogPlugin(BasePlugin):
         for hive_name in ("HKLM", "HKCU"):
             try:
                 root = winreg.OpenKey(hive_map[hive_name], APPPATHS_ROOTS[0])
-            except OSError:
+            except (OSError, KeyError, AttributeError, TypeError):
                 continue
             try:
                 for i in range(winreg.QueryInfoKey(root)[0]):
@@ -263,19 +310,47 @@ class AppCatalogPlugin(BasePlugin):
             finally:
                 root.Close()
 
-        # 3) PATH
-        for folder in (os.environ.get("PATH") or "").split(";"):
+        # 3) PATH (разделитель и расширения — по платформе)
+        for folder in (os.environ.get("PATH") or "").split(os.pathsep):
             folder = folder.strip().strip('"')
             if not folder or not Path(folder).is_dir():
                 continue
             try:
-                exes = list(Path(folder).glob("*.exe"))
+                if sys.platform.startswith("win"):
+                    exes = list(Path(folder).glob("*.exe"))
+                else:
+                    exes = [p for p in Path(folder).iterdir()
+                            if p.is_file() and os.access(p, os.X_OK)]
             except OSError:
                 continue
             for exe in exes:
                 before = len(apps)
                 add(exe.stem, str(exe), "path")
                 stats["path"] += len(apps) - before
+
+        # 3b) Платформенные приложения: Linux .desktop / macOS .app
+        if sys.platform == "darwin":
+            for base in (Path("/Applications"), Path.home() / "Applications"):
+                if not base.is_dir():
+                    continue
+                for bundle in sorted(base.glob("*.app")):
+                    before = len(apps)
+                    add(bundle.stem, str(bundle), "macos_app")
+                    stats["platform_apps"] += len(apps) - before
+        elif sys.platform.startswith("linux"):
+            desktop_dirs = [Path("/usr/share/applications"),
+                            Path("/usr/local/share/applications"),
+                            Path.home() / ".local" / "share" / "applications"]
+            for base in desktop_dirs:
+                if not base.is_dir():
+                    continue
+                for desktop_file in sorted(base.glob("*.desktop")):
+                    entry = _parse_desktop_file(desktop_file)
+                    if not entry:
+                        continue
+                    before = len(apps)
+                    add(entry["name"], entry["path"], "desktop")
+                    stats["platform_apps"] += len(apps) - before
 
         # 4) Ручные папки (портативные программы) из настроек
         extra_dirs = [d.strip() for d in str(self.config.get("extra_dirs") or "").split(";") if d.strip()]
@@ -414,9 +489,13 @@ class AppCatalogPlugin(BasePlugin):
             import shlex
             extra = shlex.split(raw_args, posix=False)
         try:
-            subprocess.Popen([exe, *extra], cwd=str(Path(exe).parent),
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+            if exe.lower().endswith(".app"):
+                subprocess.Popen(["open", exe, *extra], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+            else:
+                subprocess.Popen([exe, *extra], cwd=str(Path(exe).parent),
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
             return {"success": True, "name": app["name"], "path": exe, "score": top_score}
         except Exception as e:
             return {"error": f"Ошибка запуска {app['name']}: {e}"}

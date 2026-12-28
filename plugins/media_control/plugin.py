@@ -4,6 +4,9 @@
 вкладки — с сфокусированным окном браузера (Chrome и др.)."""
 
 import ctypes
+import shutil
+import subprocess
+import sys
 import time
 from urllib.parse import quote_plus, urlparse
 
@@ -41,7 +44,7 @@ def _tool(name, description, properties, required=None):
 
 class MediaControlPlugin(BasePlugin):
     name = "Медиа и браузер"
-    version = "1.0"
+    version = "1.1"
     author = "VoiceControl Home"
     description = "Управление воспроизведением, вкладками браузера и поиск видео на YouTube"
 
@@ -69,10 +72,10 @@ class MediaControlPlugin(BasePlugin):
 
     def get_tool_handlers(self):
         return {
-            "media_play_pause": lambda a: self._media_key(VK_MEDIA_PLAY_PAUSE, "play_pause"),
-            "media_next": lambda a: self._media_key(VK_MEDIA_NEXT, "next"),
-            "media_prev": lambda a: self._media_key(VK_MEDIA_PREV, "prev"),
-            "media_stop": lambda a: self._media_key(VK_MEDIA_STOP, "stop"),
+            "media_play_pause": lambda a: self._media_key("play_pause"),
+            "media_next": lambda a: self._media_key("next"),
+            "media_prev": lambda a: self._media_key("prev"),
+            "media_stop": lambda a: self._media_key("stop"),
             "media_volume": self._volume,
             "media_youtube_search": self._youtube_search,
             "media_browser_new_tab": self._new_tab,
@@ -99,22 +102,77 @@ class MediaControlPlugin(BasePlugin):
 
     # ---------- реализации ----------
 
-    def _media_key(self, vk, name):
-        _press_key(vk)
-        return {"success": True, "action": name}
+    def _media_key(self, name):
+        if sys.platform.startswith("win"):
+            vk = {"play_pause": VK_MEDIA_PLAY_PAUSE, "next": VK_MEDIA_NEXT,
+                  "prev": VK_MEDIA_PREV, "stop": VK_MEDIA_STOP}[name]
+            _press_key(vk)
+            return {"success": True, "action": name}
+        if sys.platform.startswith("linux"):
+            if shutil.which("playerctl"):
+                cmd = {"play_pause": "play-pause", "next": "next",
+                       "prev": "previous", "stop": "stop"}[name]
+                subprocess.run(["playerctl", cmd], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=5)
+                return {"success": True, "action": name}
+            if shutil.which("xdotool"):
+                key = {"play_pause": "XF86AudioPlay", "next": "XF86AudioNext",
+                       "prev": "XF86AudioPrev", "stop": "XF86AudioStop"}[name]
+                subprocess.run(["xdotool", "key", key], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=5)
+                return {"success": True, "action": name}
+            return {"error": "Медиаклавиши на Linux требуют playerctl или xdotool"}
+        return {"error": "Медиаклавиши на этой платформе не поддерживаются (macOS: управляйте через приложения)"}
 
     def _volume(self, args):
         action = (args.get("action") or "").lower()
         steps = max(1, min(20, int(args.get("steps") or 5)))
-        if action == "mute":
-            _press_key(VK_VOLUME_MUTE)
-            return {"success": True, "action": "mute"}
-        vk = {"up": VK_VOLUME_UP, "down": VK_VOLUME_DOWN}.get(action)
-        if vk is None:
-            return {"error": f"Неизвестное действие громкости: {action}"}
-        for _ in range(steps):
-            _press_key(vk)
-        return {"success": True, "action": action, "steps": steps}
+        if sys.platform.startswith("win"):
+            if action == "mute":
+                _press_key(VK_VOLUME_MUTE)
+                return {"success": True, "action": "mute"}
+            vk = {"up": VK_VOLUME_UP, "down": VK_VOLUME_DOWN}.get(action)
+            if vk is None:
+                return {"error": f"Неизвестное действие громкости: {action}"}
+            for _ in range(steps):
+                _press_key(vk)
+            return {"success": True, "action": action, "steps": steps}
+        if sys.platform == "darwin":
+            try:
+                if action == "mute":
+                    script = "set volume output muted (not output muted)"
+                elif action in ("up", "down"):
+                    delta = steps * 5 if action == "up" else -steps * 5
+                    script = f"set volume output volume (output volume + ({delta}))"
+                else:
+                    return {"error": f"Неизвестное действие громкости: {action}"}
+                subprocess.run(["osascript", "-e", script], check=True, timeout=10,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return {"success": True, "action": action, "steps": steps}
+            except Exception as e:
+                return {"error": f"Не удалось изменить громкость: {e}"}
+        # Linux: pactl / wpctl
+        def run(argv):
+            return subprocess.run(argv, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, timeout=10).returncode == 0
+
+        if shutil.which("pactl"):
+            if action == "mute":
+                ok = run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"])
+            elif action in ("up", "down"):
+                sign = "+" if action == "up" else "-"
+                ok = run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{sign}{steps * 5}%"])
+            else:
+                return {"error": f"Неизвестное действие громкости: {action}"}
+            return {"success": True, "action": action, "steps": steps} if ok else {"error": "pactl не справился"}
+        if shutil.which("wpctl") and action in ("up", "down", "mute"):
+            if action == "mute":
+                ok = run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+            else:
+                vol = f"{steps * 0.05:.2f}{'+' if action == 'up' else '-'}"
+                ok = run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", vol])
+            return {"success": True, "action": action, "steps": steps} if ok else {"error": "wpctl не справился"}
+        return {"error": "Громкость на Linux требует pactl или wpctl"}
 
     def _youtube_search(self, args):
         query = (args.get("query") or "").strip()
@@ -122,8 +180,17 @@ class MediaControlPlugin(BasePlugin):
             return {"error": "Не указан поисковый запрос"}
         url = "https://www.youtube.com/results?search_query=" + quote_plus(query)
         try:
-            import os
-            os.startfile(url)  # noqa: S606
+            try:
+                from platform_utils import open_external
+                open_external(url)
+            except Exception:
+                if sys.platform == "darwin":
+                    subprocess.Popen(["open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                elif sys.platform.startswith("linux"):
+                    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:
+                    import os
+                    os.startfile(url)  # noqa: S606
             return {"success": True, "query": query, "url": url}
         except Exception as e:
             return {"error": f"Ошибка открытия YouTube: {e}"}

@@ -22,6 +22,8 @@ LLM может запускать готовые макросы (macro_run) и �
 """
 
 import os
+import subprocess
+import sys
 import time
 
 from plugins.base_plugin import BasePlugin
@@ -47,7 +49,7 @@ def _tool(name, description, properties, required=None):
 
 class MacrosPlugin(BasePlugin):
     name = "Макросы и горячие клавиши"
-    version = "1.0"
+    version = "1.1"
     author = "VoiceControl Home"
     description = "Горячие клавиши, ввод текста, клики мыши и именованные макросы из config.json"
 
@@ -102,6 +104,20 @@ class MacrosPlugin(BasePlugin):
 
     def on_unload(self):
         self.app.log("⌨️ Плагин 'Макросы и горячие клавиши' выгружен", "info")
+
+    @staticmethod
+    def _open_external(target):
+        try:
+            from platform_utils import open_external
+            return open_external(target)
+        except Exception:
+            if sys.platform == "darwin":
+                subprocess.Popen(["open", str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            elif sys.platform.startswith("linux"):
+                subprocess.Popen(["xdg-open", str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                os.startfile(target)  # noqa: S606
+            return True
 
     # ---------- базовые действия ----------
 
@@ -215,12 +231,12 @@ class MacrosPlugin(BasePlugin):
             url = str(step["open_url"] or "")
             if not url.startswith(("http://", "https://")):
                 return {"error": "open_url нужен http/https URL"}
-            os.startfile(url)  # noqa: S606
+            self._open_external(url)
             return {"success": True}
         if "open_app" in step:
             app = str(step["open_app"] or "")
             if not app:
                 return {"error": "open_app: пустое имя программы"}
-            os.startfile(app)  # noqa: S606
+            self._open_external(app)
             return {"success": True}
         return {"error": f"Неизвестный шаг макроса: {sorted(step.keys())}"}

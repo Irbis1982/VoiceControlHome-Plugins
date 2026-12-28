@@ -21,8 +21,20 @@ MAX_TIMER_SECONDS = 7 * 24 * 3600
 
 
 def _data_path():
-    base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-    return Path(base) / "VoiceControlHome" / "reminders_data.json"
+    try:
+        from app_paths import DATA_DIR
+        return DATA_DIR / "reminders_data.json"
+    except Exception:
+        pass
+    import sys
+    if sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    elif sys.platform.startswith("win"):
+        base = Path(os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming"))
+    else:
+        xdg = os.environ.get("XDG_DATA_HOME")
+        base = Path(xdg).expanduser() if xdg else Path.home() / ".local" / "share"
+    return base / "VoiceControlHome" / "reminders_data.json"
 
 
 def _tool(name, description, properties, required=None):
@@ -42,7 +54,7 @@ def _tool(name, description, properties, required=None):
 
 class RemindersPlugin(BasePlugin):
     name = "Напоминания и заметки"
-    version = "1.0"
+    version = "1.1"
     author = "VoiceControl Home"
     description = "Текущее время, таймеры, напоминания по времени и заметки с поиском"
 

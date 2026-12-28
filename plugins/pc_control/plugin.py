@@ -7,6 +7,8 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
@@ -23,6 +25,28 @@ def _press_key(vk):
     user32 = ctypes.windll.user32
     user32.keybd_event(vk, 0, 0, 0)
     user32.keybd_event(vk, 0, 2, 0)  # KEYEVENTF_KEYUP
+
+
+def _open_external(target):
+    try:
+        from platform_utils import open_external
+        return open_external(target)
+    except Exception:
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif sys.platform.startswith("linux"):
+            subprocess.Popen(["xdg-open", str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            os.startfile(target)  # noqa: S606
+        return True
+
+
+def _run_ok(argv):
+    try:
+        return subprocess.run(argv, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=10).returncode == 0
+    except Exception:
+        return False
 
 
 def _expand(path):
@@ -48,7 +72,7 @@ def _tool(name, description, properties, required=None):
 
 class PCControlPlugin(BasePlugin):
     name = "Управление компьютером"
-    version = "1.0"
+    version = "1.1"
     author = "VoiceControl Home"
     description = "Громкость, блокировка, скриншот, запуск программ, буфер обмена, информация о системе"
 
@@ -116,18 +140,59 @@ class PCControlPlugin(BasePlugin):
     def _volume(self, args):
         action = (args.get("action") or "").lower()
         steps = max(1, min(20, int(args.get("steps") or 5)))
-        if action == "mute":
-            _press_key(VK_VOLUME_MUTE)
-            return {"success": True, "action": "mute"}
-        vk = {"up": VK_VOLUME_UP, "down": VK_VOLUME_DOWN}.get(action)
-        if vk is None:
-            return {"error": f"Неизвестное действие громкости: {action}"}
-        for _ in range(steps):
-            _press_key(vk)
-        return {"success": True, "action": action, "steps": steps}
+        if sys.platform.startswith("win"):
+            if action == "mute":
+                _press_key(VK_VOLUME_MUTE)
+                return {"success": True, "action": "mute"}
+            vk = {"up": VK_VOLUME_UP, "down": VK_VOLUME_DOWN}.get(action)
+            if vk is None:
+                return {"error": f"Неизвестное действие громкости: {action}"}
+            for _ in range(steps):
+                _press_key(vk)
+            return {"success": True, "action": action, "steps": steps}
+        if sys.platform == "darwin":
+            if action == "mute":
+                ok = _run_ok(["osascript", "-e",
+                              "set volume output muted (not output muted)"])
+            elif action in ("up", "down"):
+                delta = steps * 5 if action == "up" else -steps * 5
+                ok = _run_ok(["osascript", "-e",
+                              f"set volume output volume (output volume + ({delta}))"])
+            else:
+                return {"error": f"Неизвестное действие громкости: {action}"}
+            return ({"success": True, "action": action, "steps": steps} if ok
+                    else {"error": "Не удалось изменить громкость (osascript)"})
+        # Linux: pactl (PulseAudio/PipeWire) или wpctl
+        if shutil.which("pactl"):
+            if action == "mute":
+                ok = _run_ok(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"])
+            elif action in ("up", "down"):
+                sign = "+" if action == "up" else "-"
+                ok = _run_ok(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{sign}{steps * 5}%"])
+            else:
+                return {"error": f"Неизвестное действие громкости: {action}"}
+            return ({"success": True, "action": action, "steps": steps} if ok
+                    else {"error": "Не удалось изменить громкость (pactl)"})
+        if shutil.which("wpctl") and action in ("up", "down", "mute"):
+            vol = f"{steps * 0.05:.2f}{'+' if action == 'up' else '-'}"
+            ok = _run_ok(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]) if action == "mute" \
+                else _run_ok(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", vol])
+            return ({"success": True, "action": action, "steps": steps} if ok
+                    else {"error": "Не удалось изменить громкость (wpctl)"})
+        return {"error": "Громкость на этой платформе недоступна: установите pactl/wpctl (Linux)"}
 
     def _lock(self, args):
-        ctypes.windll.user32.LockWorkStation()
+        try:
+            from platform_utils import lock_workstation
+            ok = lock_workstation()
+        except Exception:
+            if sys.platform.startswith("win"):
+                ctypes.windll.user32.LockWorkStation()
+                ok = True
+            else:
+                ok = False
+        if not ok:
+            return {"error": "Не удалось заблокировать экран на этой платформе"}
         return {"success": True, "action": "locked"}
 
     def _screenshot(self, args):
@@ -159,10 +224,12 @@ class PCControlPlugin(BasePlugin):
         if not target:
             return {"error": f"Программа не найдена: {app}"}
         try:
-            if target.lower().endswith(".exe"):
+            if target.lower().endswith(".app"):
+                _open_external(target)
+            elif target.lower().endswith(".exe") or (sys.platform.startswith("win") is False and os.access(target, os.X_OK)):
                 subprocess.Popen([target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
-                os.startfile(target)  # noqa: S606 — запуск по команде пользователя
+                _open_external(target)
             return {"success": True, "app": app, "path": target}
         except Exception as e:
             return {"error": f"Ошибка запуска: {e}"}
@@ -173,14 +240,28 @@ class PCControlPlugin(BasePlugin):
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             return {"error": "Нужен корректный URL с http/https"}
         try:
-            os.startfile(url)  # noqa: S606
+            _open_external(url)
             return {"success": True, "url": url}
         except Exception as e:
             return {"error": f"Ошибка открытия URL: {e}"}
 
+    @staticmethod
+    def _uptime_seconds():
+        try:
+            if sys.platform.startswith("win"):
+                return ctypes.windll.kernel32.GetTickCount64() // 1000
+            if sys.platform == "darwin":
+                out = subprocess.run(["sysctl", "-n", "kern.boottime"],
+                                     capture_output=True, text=True, timeout=5)
+                sec = int((out.stdout or "").split("sec = ")[-1].split()[0])
+                return max(0, int(time.time()) - sec)
+            return int(float(Path("/proc/uptime").read_text().split()[0]))
+        except Exception:
+            return 0
+
     def _system_info(self, args):
-        disk = shutil.disk_usage("C:\\")
-        uptime_sec = ctypes.windll.kernel32.GetTickCount64() // 1000
+        disk = shutil.disk_usage(Path.home().anchor or "/")
+        uptime_sec = self._uptime_seconds()
         return {
             "os": platform.platform(),
             "computer": platform.node(),
@@ -210,6 +291,8 @@ class PCControlPlugin(BasePlugin):
 
     @staticmethod
     def _clipboard_native(action, text):
+        if not sys.platform.startswith("win"):
+            raise RuntimeError("нативный буфер обмена только для Windows; установите pyperclip")
         user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
         # На 64 битах без restype указатели обрежутся до int — задаём явно.
         kernel32.GlobalAlloc.restype = ctypes.c_void_p
@@ -252,16 +335,30 @@ class PCControlPlugin(BasePlugin):
                               "Сначала спроси пользователя и только потом вызывай снова."}
         try:
             if action == "sleep":
-                ctypes.windll.powrprof.SetSuspendState(False, True, False)
-                return {"success": True, "action": "sleep"}
-            if action == "shutdown":
-                subprocess.Popen(["shutdown", "/s", "/t", "60"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                return {"success": True, "action": "shutdown", "delay_seconds": 60,
-                        "note": "Отмена: shutdown /a"}
-            if action == "restart":
-                subprocess.Popen(["shutdown", "/r", "/t", "60"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                return {"success": True, "action": "restart", "delay_seconds": 60,
-                        "note": "Отмена: shutdown /a"}
+                try:
+                    from platform_utils import suspend_computer
+                    ok = suspend_computer()
+                except Exception:
+                    ok = False
+                if ok:
+                    return {"success": True, "action": "sleep"}
+                return {"error": "Не удалось перевести компьютер в сон на этой платформе"}
+            if action in ("shutdown", "restart"):
+                if sys.platform.startswith("win"):
+                    flag = "/s" if action == "shutdown" else "/r"
+                    subprocess.Popen(["shutdown", flag, "/t", "60"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    return {"success": True, "action": action, "delay_seconds": 60,
+                            "note": "Отмена: shutdown /a"}
+                if sys.platform == "darwin":
+                    flag = "-h" if action == "shutdown" else "-r"
+                    subprocess.Popen(["shutdown", flag, "now"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    return {"success": True, "action": action}
+                verb = "poweroff" if action == "shutdown" else "reboot"
+                subprocess.Popen(["systemctl", verb],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return {"success": True, "action": action}
             return {"error": f"Неизвестное действие питания: {action}"}
         except Exception as e:
             return {"error": f"Ошибка питания: {e}"}
